@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>hand-visualization</title>
+  </head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="logo">HAND<span>VISION</span></div>
+      <div class="connection">
+        <span class="status-dot"></span>
+        SISTEM AKTIVEN
+      </div>
+    </header>
+    <main class="dashboard">
+      <section class="scene-info">
+        <h1>3D HAND VISUALIZATION</h1>
+        <p>Interactive gesture recognition environment</p>
+
+        <div class="model-status">
+          <span class="status-dot"></span>
+          <span id="model-status">NALAGANJE MODELA ...</span>
+        </div>
+      </section>
+
+      <section class="gesture-panel">
+        <div class="panel-label">ZAZNANA GESTA</div>
+        <div id="gesture">Čakanje na podatke...</div>
+
+        <div class="divider"></div>
+
+        <div class="panel-label">ZAUPANJE</div>
+        <div id="confidence">-- %</div>
+
+        <div class="divider"></div>
+
+        <div class="panel-label">3D SCENA</div>
+        <div class="scene-controls">
+          <button id="grid-button">Mreža</button>
+          <button id="axes-button">Koordinatni sistem</button>
+        </div>
+      </section>
+
+      <section class="camera-panel">
+        <div class="panel-label">POGLED KAMERE</div>
+        <button id="front-button">Spredaj</button>
+        <button id="side-button">S strani</button>
+        <button id="top-button">Od zgoraj</button>
+        <button id="reset-button">Ponastavi pogled</button>
+      </section>
+
+    </main>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
