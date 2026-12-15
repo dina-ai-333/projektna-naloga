@@ -15,6 +15,25 @@ const MAX_RAZPIRANJE = 0.6;
 // Kot na sklep, ki se ignorira (šum kamere in naravna ukrivljenost iztegnjene roke)
 const MRTVA_CONA = 0.25;
 
+// Poze za način brez točk: kot krivljenja [prvi členek, drugi členek]
+const ODPRT = [0, 0];
+const SKRCEN = [1.5, 1.7];
+const PALEC_SKRCEN = [0.6, 0.8];
+
+const POZE = {
+  'No hand': [ODPRT, ODPRT, ODPRT, ODPRT, ODPRT],
+  surfer: [ODPRT, SKRCEN, SKRCEN, SKRCEN, ODPRT],
+  peace: [PALEC_SKRCEN, ODPRT, ODPRT, SKRCEN, SKRCEN],
+  ok: [[0.5, 0.5], [0.9, 1.2], ODPRT, ODPRT, ODPRT],
+  alien: [ODPRT, ODPRT, ODPRT, ODPRT, ODPRT],
+  korean_heart: [[0.3, 0.3], [0.8, 0.9], SKRCEN, SKRCEN, SKRCEN]
+};
+
+// Razpiranje pri pozah (kazalec, prstanec, mezinec)
+const RAZPIRANJE_POZ = {
+  alien: { 1: 0.08, 3: 0.3, 4: 0.3 }
+};
+
 // Za vsak prst: kosti, ki se krivijo, in MediaPipe točke za izračun kota.
 // Kot posamezne kosti je vsota kotov v navedenih trojicah točk.
 // smer: točki prvega členka za razpiranje glede na sredinec
@@ -186,7 +205,7 @@ export function createHandRig(hand, scene) {
   // Za vsako kost shranimo začetno rotacijo in os krivljenja
   const sklepi = [];
 
-  PRSTI.forEach((prst) => {
+  PRSTI.forEach((prst, indeksPrsta) => {
     prst.kosti.forEach((ime, i) => {
       const kost = poisciKost(hand, ime);
 
@@ -217,6 +236,8 @@ export function createHandRig(hand, scene) {
         : null;
 
       sklepi.push({
+        prst: indeksPrsta,
+        clenek: i,
         kost,
         os,
         razpiranje,
@@ -365,6 +386,25 @@ export function createHandRig(hand, scene) {
         }
 
         sklep.ciljniKot = THREE.MathUtils.clamp(vsota, 0, 1.8);
+      }
+    },
+
+    // Način brez točk: roka gre v pozo prepoznane geste
+    setGesture(gesta) {
+      const poza = POZE[gesta];
+
+      // Neznana gesta: roka ostane v zadnji pozi
+      if (!poza) {
+        return;
+      }
+
+      ciljnaRotacijaRoke.identity();
+
+      const razpiranje = RAZPIRANJE_POZ[gesta] || {};
+
+      for (const sklep of sklepi) {
+        sklep.ciljniKot = poza[sklep.prst][sklep.clenek];
+        sklep.ciljnoRazpiranje = razpiranje[sklep.prst] || 0;
       }
     },
 
