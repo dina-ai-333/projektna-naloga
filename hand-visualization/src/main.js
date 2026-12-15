@@ -39,9 +39,25 @@ loadHandModel(scene, (hand) => {
   handRig = createHandRig(hand, scene);
 });
 
+// Način: 'poze' (roka gre v pozo prepoznane geste) ali 'sledenje' (po točkah kamere)
+let nacin = 'poze';
+
+const modeButton = document.getElementById('mode-button');
+
+modeButton.addEventListener('click', () => {
+  nacin = nacin === 'poze' ? 'sledenje' : 'poze';
+  modeButton.textContent = nacin === 'poze' ? 'Način: Poze' : 'Način: Sledenje';
+});
+
 // Podatki iz kamere (Python strežnik)
 connectGestureServer((data) => {
-  if (handRig) {
+  if (!handRig) {
+    return;
+  }
+
+  if (nacin === 'poze') {
+    handRig.setGesture(data.gesture);
+  } else {
     handRig.setLandmarks(data.landmarks);
   }
 });
