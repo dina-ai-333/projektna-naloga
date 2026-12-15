@@ -10,6 +10,16 @@ export function loadHandModel(scene, onLoaded) {
     (gltf) => {
       const hand = gltf.scene;
 
+      // Postavitev roke pokonci: roka kaže navzgor, dlan proti kameri
+      const postavitev = new THREE.Matrix4().makeBasis(
+        new THREE.Vector3(0, 1, 0),
+        new THREE.Vector3(0, 0, -1),
+        new THREE.Vector3(-1, 0, 0)
+      );
+
+      hand.quaternion.setFromRotationMatrix(postavitev);
+      hand.updateMatrixWorld(true);
+
       const box = new THREE.Box3().setFromObject(hand);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
