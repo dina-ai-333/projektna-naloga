@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-export function loadHandModel(scene) {
+export function loadHandModel(scene, onLoaded) {
   const loader = new GLTFLoader();
 
   loader.load(
@@ -45,6 +45,10 @@ export function loadHandModel(scene) {
       scene.add(hand);
 
       console.log('Model roke je uspešno naložen!');
+
+      if (onLoaded) {
+        onLoaded(hand);
+      }
 
       const status = document.getElementById('model-status');
 
