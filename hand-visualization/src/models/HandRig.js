@@ -6,11 +6,15 @@ const SMER_KRIVLJENJA = -1;
 // Glajenje gibanja (0 = brez premika, 1 = takoj)
 const GLAJENJE = 0.4;
 
+// Največji kot razpiranja prsta (radiani)
+const MAX_RAZPIRANJE = 0.6;
+
 // Kot na sklep, ki se ignorira (šum kamere in naravna ukrivljenost iztegnjene roke)
 const MRTVA_CONA = 0.25;
 
 // Za vsak prst: kosti, ki se krivijo, in MediaPipe točke za izračun kota.
 // Kot posamezne kosti je vsota kotov v navedenih trojicah točk.
+// smer: točki prvega členka za razpiranje glede na sredinec
 const PRSTI = [
   {
     kosti: ['Bone.003', 'Bone.004'],
@@ -19,6 +23,7 @@ const PRSTI = [
   {
     kosti: ['Bone.023', 'Bone.024'],
     koti: [[[0, 5, 6]], [[5, 6, 7], [6, 7, 8]]],
+    smer: [5, 6]
   },
   {
     kosti: ['Bone.018', 'Bone.019'],
@@ -27,12 +32,18 @@ const PRSTI = [
   {
     kosti: ['Bone.013', 'Bone.015'],
     koti: [[[0, 13, 14]], [[13, 14, 15], [14, 15, 16]]],
+    smer: [13, 14]
   },
   {
     kosti: ['Bone.007', 'Bone.008'],
     koti: [[[0, 17, 18]], [[17, 18, 19], [18, 19, 20]]],
+    smer: [17, 18]
   }
 ];
+
+// Prvi členek sredinca je referenca za razpiranje
+const SREDINEC = [9, 10];
+
 // Položaj 21 MediaPipe točk na modelu: [kost, delež dolžine kosti]
 const TOCKE = [
   ['kazalec', 0],
@@ -69,6 +80,25 @@ function kot(tocke, [a, b, c]) {
   const v2 = pc.clone().sub(pb);
 
   return v1.angleTo(v2);
+}
+
+// Predznačen kot od a do b okoli normale n (v ravnini dlani)
+function kotVRavnini(a, b, n) {
+  const pa = a.clone().projectOnPlane(n);
+  const pb = b.clone().projectOnPlane(n);
+
+  // Prst je preveč skrčen, da bi bil kot zanesljiv
+  if (pa.length() < 0.3 * a.length() || pb.length() < 0.3 * b.length()) {
+    return null;
+  }
+
+  const krizni = new THREE.Vector3().crossVectors(pa, pb);
+
+  return Math.atan2(krizni.dot(n), pa.dot(pb));
+}
+
+function vektor(tocke, [a, b]) {
+  return new THREE.Vector3(...tocke[b]).sub(new THREE.Vector3(...tocke[a]));
 }
 
 // Dolžina zadnjih kosti prstov iz oblike modela (najbolj oddaljena točka konice)
@@ -126,6 +156,11 @@ export function createHandRig(hand, scene) {
 
   const normalaDlani = normalaModela.clone().multiplyScalar(SMER_KRIVLJENJA);
 
+  // Smer prvega členka sredinca na modelu
+  const smerSredinca = new THREE.Vector3(0, 1, 0).applyQuaternion(
+    poisciKost(hand, 'Bone.018').getWorldQuaternion(new THREE.Quaternion())
+  );
+
   // Za vsako kost shranimo začetno rotacijo in os krivljenja
   const sklepi = [];
 
@@ -150,13 +185,25 @@ export function createHandRig(hand, scene) {
         .normalize()
         .applyQuaternion(svetovnaRotacija.clone().invert());
 
+      // Razpiranje samo na prvem členku: vrtenje okoli normale dlani
+      const razpiranje = i === 0 && prst.smer
+        ? {
+          tocki: prst.smer,
+          os: normalaModela.clone().applyQuaternion(svetovnaRotacija.clone().invert()),
+          zacetniKot: kotVRavnini(smerSredinca, smerKosti, normalaModela)
+        }
+        : null;
+
       sklepi.push({
         kost,
         os,
+        razpiranje,
         zacetnaRotacija: kost.quaternion.clone(),
         trojice: prst.koti[i],
         trenutniKot: 0,
-        ciljniKot: 0
+        ciljniKot: 0,
+        trenutnoRazpiranje: 0,
+        ciljnoRazpiranje: 0
       });
     });
   });
@@ -207,6 +254,7 @@ export function createHandRig(hand, scene) {
   scene.add(crte);
 
   const rotacija = new THREE.Quaternion();
+  const rotacijaRazpiranja = new THREE.Quaternion();
   const polozaj = new THREE.Vector3();
 
   function posodobiTocke() {
@@ -228,10 +276,39 @@ export function createHandRig(hand, scene) {
   return {
     // Prejme 21 točk MediaPipe [x, y, z]; brez roke se dlan odpre
     setLandmarks(tocke) {
+      // Normala dlani in smer sredinca iz točk kamere
+      let normala = null;
+      let sredinec = null;
+
+      if (tocke) {
+        normala = new THREE.Vector3()
+          .crossVectors(vektor(tocke, [0, 5]), vektor(tocke, [0, 17]))
+          .normalize();
+
+        sredinec = vektor(tocke, SREDINEC);
+      }
+
       for (const sklep of sklepi) {
         if (!tocke) {
           sklep.ciljniKot = 0;
+          sklep.ciljnoRazpiranje = 0;
           continue;
+        }
+
+        if (sklep.razpiranje) {
+          const kotKamera = kotVRavnini(
+            sredinec,
+            vektor(tocke, sklep.razpiranje.tocki),
+            normala
+          );
+
+          if (kotKamera !== null && sklep.razpiranje.zacetniKot !== null) {
+            sklep.ciljnoRazpiranje = THREE.MathUtils.clamp(
+              kotKamera - sklep.razpiranje.zacetniKot,
+              -MAX_RAZPIRANJE,
+              MAX_RAZPIRANJE
+            );
+          }
         }
 
         let vsota = 0;
@@ -253,6 +330,18 @@ export function createHandRig(hand, scene) {
         rotacija.setFromAxisAngle(sklep.os, sklep.trenutniKot);
 
         sklep.kost.quaternion.copy(sklep.zacetnaRotacija);
+
+        if (sklep.razpiranje) {
+          sklep.trenutnoRazpiranje +=
+            (sklep.ciljnoRazpiranje - sklep.trenutnoRazpiranje) * GLAJENJE;
+
+          rotacijaRazpiranja.setFromAxisAngle(
+            sklep.razpiranje.os,
+            sklep.trenutnoRazpiranje
+          );
+
+          sklep.kost.quaternion.multiply(rotacijaRazpiranja);
+        }
 
         sklep.kost.quaternion.multiply(rotacija);
       }
