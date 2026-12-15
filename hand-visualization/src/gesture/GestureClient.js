@@ -1,37 +1,29 @@
 const SERVER_URL = 'ws://localhost:8765';
 
 export function connectGestureServer(onData) {
-  // Prikaz prepoznane geste
-  const label = document.createElement('div');
-  label.id = 'gesture-label';
-  label.style.position = 'fixed';
-  label.style.bottom = '20px';
-  label.style.left = '20px';
-  label.style.color = '#00d4ff';
-  label.style.fontFamily = 'monospace';
-  label.style.fontSize = '18px';
-  label.textContent = 'POVEZOVANJE...';
-  document.body.appendChild(label);
+  const gestureText = document.getElementById('gesture');
+  const confidenceText = document.getElementById('confidence');
 
   function connect() {
     const socket = new WebSocket(SERVER_URL);
 
     socket.onopen = () => {
-      label.textContent = 'POVEZANO';
+      gestureText.textContent = 'Povezano';
     };
 
     socket.onmessage = (event) => {
       const data = JSON.parse(event.data);
 
-      label.textContent =
-        `GESTA: ${data.gesture} (${Math.round(data.confidence * 100)} %)`;
+      gestureText.textContent = data.gesture;
+      confidenceText.textContent = `${Math.round(data.confidence * 100)} %`;
 
       onData(data);
     };
 
     // Ponovni poskus povezave, če strežnik ne teče
     socket.onclose = () => {
-      label.textContent = 'STREŽNIK NI POVEZAN';
+      gestureText.textContent = 'Strežnik ni povezan';
+      confidenceText.textContent = '-- %';
       setTimeout(connect, 2000);
     };
   }
