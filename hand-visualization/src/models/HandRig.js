@@ -30,6 +30,25 @@ const PRSTI = [
     koti: [[[0, 17, 18]], [[17, 18, 19], [18, 19, 20]]],
   }
 ];
+// Položaj 21 MediaPipe točk na modelu: [kost, delež dolžine kosti]
+const TOCKE = [
+  ['kazalec', 0],
+  ['palec', 0.35], ['Bone.003', 0], ['Bone.004', 0], ['Bone.004', 1],
+  ['Bone.023', 0], ['Bone.024', 0], ['Bone.024', 0.5], ['Bone.024', 1],
+  ['Bone.018', 0], ['Bone.019', 0], ['Bone.019', 0.5], ['Bone.019', 1],
+  ['Bone.013', 0], ['Bone.015', 0], ['Bone.015', 0.5], ['Bone.015', 1],
+  ['Bone.007', 0], ['Bone.008', 0], ['Bone.008', 0.5], ['Bone.008', 1]
+];
+
+// Povezave med točkami (enako kot MediaPipe HAND_CONNECTIONS)
+const POVEZAVE = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [0, 17], [17, 18], [18, 19], [19, 20]
+];
+
 // GLTFLoader iz imen odstrani pike (Bone.023 -> Bone023)
 function poisciKost(hand, ime) {
   return hand.getObjectByName(
@@ -47,6 +66,44 @@ function kot(tocke, [a, b, c]) {
   const v2 = pc.clone().sub(pb);
 
   return v1.angleTo(v2);
+}
+
+// Dolžina zadnjih kosti prstov iz oblike modela (najbolj oddaljena točka konice)
+function dolzineKonic(hand, imenaKosti) {
+  const kosti = imenaKosti.map((ime) => poisciKost(hand, ime));
+  const dolzine = new Map(kosti.map((kost) => [kost, 0]));
+
+  hand.traverse((object) => {
+    if (!object.isSkinnedMesh) {
+      return;
+    }
+
+    const indeksi = object.geometry.attributes.skinIndex;
+    const utezi = object.geometry.attributes.skinWeight;
+    const tocka = new THREE.Vector3();
+
+    for (let i = 0; i < indeksi.count; i++) {
+      for (let c = 0; c < 4; c++) {
+        if (utezi.getComponent(i, c) < 0.5) {
+          continue;
+        }
+
+        const kost = object.skeleton.bones[indeksi.getComponent(i, c)];
+
+        if (!dolzine.has(kost)) {
+          continue;
+        }
+
+        object.getVertexPosition(i, tocka);
+        object.localToWorld(tocka);
+        kost.worldToLocal(tocka);
+
+        dolzine.set(kost, Math.max(dolzine.get(kost), tocka.y));
+      }
+    }
+  });
+
+  return dolzine;
 }
 
 export function createHandRig(hand, scene) {
@@ -101,7 +158,69 @@ export function createHandRig(hand, scene) {
     });
   });
 
+  // Točke na modelu
+  const konice = dolzineKonic(hand, ['Bone.004', 'Bone.024', 'Bone.019', 'Bone.015', 'Bone.008']);
+
+  const tockeModela = TOCKE.map(([ime, delez]) => {
+    const kost = poisciKost(hand, ime);
+
+    // Dolžina kosti: odmik naslednje kosti ali konica iz oblike modela
+    const dolzina = konice.has(kost)
+      ? konice.get(kost)
+      : kost.children.find((c) => c.isBone).position.length();
+
+    return {
+      kost,
+      odmik: new THREE.Vector3(0, dolzina * delez, 0)
+    };
+  });
+
+  // Točke in črte se izrišejo čez model, da se vidijo tudi za dlanjo
+  const materialTocke = new THREE.MeshBasicMaterial({
+    color: 0xff2a2a,
+    depthTest: false
+  });
+
+  const geometrijaTocke = new THREE.SphereGeometry(0.015, 12, 12);
+
+  const krogle = tockeModela.map(() => {
+    const krogla = new THREE.Mesh(geometrijaTocke, materialTocke);
+    krogla.renderOrder = 2;
+    scene.add(krogla);
+    return krogla;
+  });
+
+  const polozajiCrt = new Float32Array(POVEZAVE.length * 2 * 3);
+  const geometrijaCrt = new THREE.BufferGeometry();
+  geometrijaCrt.setAttribute('position', new THREE.BufferAttribute(polozajiCrt, 3));
+
+  const crte = new THREE.LineSegments(
+    geometrijaCrt,
+    new THREE.LineBasicMaterial({ color: 0xffffff, depthTest: false })
+  );
+
+  crte.renderOrder = 1;
+  crte.frustumCulled = false;
+  scene.add(crte);
+
   const rotacija = new THREE.Quaternion();
+  const polozaj = new THREE.Vector3();
+
+  function posodobiTocke() {
+    hand.updateMatrixWorld(true);
+
+    tockeModela.forEach((tocka, i) => {
+      krogle[i].position.copy(tocka.odmik);
+      tocka.kost.localToWorld(krogle[i].position);
+    });
+
+    POVEZAVE.forEach(([a, b], i) => {
+      polozaj.copy(krogle[a].position).toArray(polozajiCrt, i * 6);
+      polozaj.copy(krogle[b].position).toArray(polozajiCrt, i * 6 + 3);
+    });
+
+    geometrijaCrt.attributes.position.needsUpdate = true;
+  }
 
   return {
     // Prejme 21 točk MediaPipe [x, y, z]; brez roke se dlan odpre
@@ -134,6 +253,8 @@ export function createHandRig(hand, scene) {
 
         sklep.kost.quaternion.multiply(rotacija);
       }
+
+      posodobiTocke();
     }
   };
 }
