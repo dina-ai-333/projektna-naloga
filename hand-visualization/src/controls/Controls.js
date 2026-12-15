@@ -57,5 +57,10 @@ export function createControls(camera, renderer, grid, axes) {
       setCameraView(0, 7, 0.01);
     });
 
+  document.getElementById('bottom-button')
+    .addEventListener('click', () => {
+      setCameraView(0, -4, 0.01);
+    });
+
   return controls;
 }
