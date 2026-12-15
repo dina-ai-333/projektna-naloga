@@ -6,6 +6,9 @@ const SMER_KRIVLJENJA = -1;
 // Glajenje gibanja (0 = brez premika, 1 = takoj)
 const GLAJENJE = 0.4;
 
+// Kot na sklep, ki se ignorira (šum kamere in naravna ukrivljenost iztegnjene roke)
+const MRTVA_CONA = 0.25;
+
 // Za vsak prst: kosti, ki se krivijo, in MediaPipe točke za izračun kota.
 // Kot posamezne kosti je vsota kotov v navedenih trojicah točk.
 const PRSTI = [
@@ -234,7 +237,7 @@ export function createHandRig(hand, scene) {
         let vsota = 0;
 
         for (const trojica of sklep.trojice) {
-          vsota += kot(tocke, trojica);
+          vsota += Math.max(0, kot(tocke, trojica) - MRTVA_CONA);
         }
 
         sklep.ciljniKot = THREE.MathUtils.clamp(vsota, 0, 1.8);
