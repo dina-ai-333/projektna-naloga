@@ -6,6 +6,9 @@ const SMER_KRIVLJENJA = -1;
 // Glajenje gibanja (0 = brez premika, 1 = takoj)
 const GLAJENJE = 0.4;
 
+// Glajenje obračanja roke
+const GLAJENJE_ROKE = 0.1;
+
 // Največji kot razpiranja prsta (radiani)
 const MAX_RAZPIRANJE = 0.6;
 
@@ -97,6 +100,12 @@ function kotVRavnini(a, b, n) {
   return Math.atan2(krizni.dot(n), pa.dot(pb));
 }
 
+// MediaPipe (x desno, y dol, z stran od kamere) -> Three.js
+function tockaKamere(tocke, i) {
+  const [x, y, z] = tocke[i];
+  return new THREE.Vector3(x, -y, -z);
+}
+
 function vektor(tocke, [a, b]) {
   return new THREE.Vector3(...tocke[b]).sub(new THREE.Vector3(...tocke[a]));
 }
@@ -155,6 +164,19 @@ export function createHandRig(hand, scene) {
     .normalize();
 
   const normalaDlani = normalaModela.clone().multiplyScalar(SMER_KRIVLJENJA);
+
+  // Začetna postavitev modela in rotacija dlani modela
+  const zacetnaRotacijaRoke = hand.quaternion.clone();
+  const zacetniPolozajRoke = hand.position.clone();
+  const sredisceVrtenja = zapestje.clone();
+
+  // Normala dlani modela v vodoravni ravnini
+  const normalaModelaXZ = normalaModela.clone().setY(0).normalize();
+  const osY = new THREE.Vector3(0, 1, 0);
+
+  const ciljnaRotacijaRoke = new THREE.Quaternion();
+  const trenutnaRotacijaRoke = new THREE.Quaternion();
+  const odmikRoke = new THREE.Vector3();
 
   // Smer prvega členka sredinca na modelu
   const smerSredinca = new THREE.Vector3(0, 1, 0).applyQuaternion(
@@ -281,11 +303,36 @@ export function createHandRig(hand, scene) {
       let sredinec = null;
 
       if (tocke) {
+        // Obračanje roke okoli navpične osi glede na smer dlani pred kamero
+        const zapestjeKamera = tockaKamere(tocke, 0);
+
+        const normalaKamera = new THREE.Vector3()
+          .crossVectors(
+            tockaKamere(tocke, 5).sub(zapestjeKamera),
+            tockaKamere(tocke, 17).sub(zapestjeKamera)
+          )
+          .setY(0);
+
+        if (normalaKamera.lengthSq() > 1e-8) {
+          normalaKamera.normalize();
+
+          const kotY = Math.atan2(
+            new THREE.Vector3().crossVectors(normalaModelaXZ, normalaKamera).y,
+            normalaModelaXZ.dot(normalaKamera)
+          );
+
+          ciljnaRotacijaRoke.setFromAxisAngle(osY, kotY);
+        }
+
         normala = new THREE.Vector3()
           .crossVectors(vektor(tocke, [0, 5]), vektor(tocke, [0, 17]))
           .normalize();
 
         sredinec = vektor(tocke, SREDINEC);
+      }
+
+      if (!tocke) {
+        ciljnaRotacijaRoke.identity();
       }
 
       for (const sklep of sklepi) {
@@ -323,6 +370,20 @@ export function createHandRig(hand, scene) {
 
     // Kliči v animacijski zanki
     update() {
+      // Vrtenje roke okoli zapestja
+      trenutnaRotacijaRoke.slerp(ciljnaRotacijaRoke, GLAJENJE_ROKE);
+
+      hand.quaternion
+        .copy(trenutnaRotacijaRoke)
+        .multiply(zacetnaRotacijaRoke);
+
+      odmikRoke
+        .copy(zacetniPolozajRoke)
+        .sub(sredisceVrtenja)
+        .applyQuaternion(trenutnaRotacijaRoke);
+
+      hand.position.copy(sredisceVrtenja).add(odmikRoke);
+
       for (const sklep of sklepi) {
         sklep.trenutniKot +=
           (sklep.ciljniKot - sklep.trenutniKot) * GLAJENJE;
