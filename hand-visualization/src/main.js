@@ -9,6 +9,8 @@ import { addLighting } from './scene/Lighting.js';
 import { createCamera } from './controls/Camera.js';
 import { createControls } from './controls/Controls.js';
 import { loadHandModel } from './models/HandModel.js';
+import { createHandRig } from './models/HandRig.js';
+import { connectGestureServer } from './gesture/GestureClient.js';
 
 // Ustvarjanje scene
 const { scene, grid, axes } = createScene();
@@ -31,13 +33,28 @@ const controls = createControls(
 );
 
 // Nalaganje modela
-loadHandModel(scene);
+let handRig = null;
+
+loadHandModel(scene, (hand) => {
+  handRig = createHandRig(hand, scene);
+});
+
+// Podatki iz kamere (Python strežnik)
+connectGestureServer((data) => {
+  if (handRig) {
+    handRig.setLandmarks(data.landmarks);
+  }
+});
 
 // Animacijska zanka
 function animate() {
   requestAnimationFrame(animate);
 
   controls.update();
+
+  if (handRig) {
+    handRig.update();
+  }
 
   renderer.render(scene, camera);
 }
